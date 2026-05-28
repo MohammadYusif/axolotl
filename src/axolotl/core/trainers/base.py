@@ -401,8 +401,14 @@ class AxolotlTrainer(
                 self.state.tokens["trainable"] + trainable_tokens.detach().cpu()
             )
             self.state.tokens["total"] = self.state.tokens["total"] + total_tokens.cpu()
-            # Store per-step trainable tokens for throughput calculation
-            self.state.tokens["trainable_tokens"] = trainable_tokens.detach().cpu()
+            # Accumulate per-step trainable tokens across gradient-accumulation
+            # microbatches so the throughput callback sees the full optimizer-step
+            # token count rather than only the last microbatch's tokens.
+            # The callback resets this field to zero in on_step_begin each step.
+            self.state.tokens["trainable_tokens"] = (
+                self.state.tokens.get("trainable_tokens", torch.zeros(1))
+                + trainable_tokens.detach().cpu()
+            )
 
         # Gemma4 requires mm_token_type_ids during training (even for text-only).
         # Inject zeros (= text token type) when not provided by the data collator.
@@ -755,11 +761,6 @@ class AxolotlTrainer(
             and train_eval == "train"
             and hasattr(self.state, "tokens")
         ):
-            # each rank will log its own tokens per second
-            # for logging_steps > 1 we obtain a moving average of this metric
-            logs["tokens/train_per_sec_per_gpu"] = round(
-                self.state.last_tokens_per_second.item() / self.args.logging_steps, 2
-            )
             if "total" in self.state.tokens:
                 logs["tokens/total"] = int(self.state.tokens["total"].item())
             if "trainable" in self.state.tokens:

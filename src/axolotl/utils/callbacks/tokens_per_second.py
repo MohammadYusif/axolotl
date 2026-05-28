@@ -66,6 +66,9 @@ class TokensPerSecondCallback(TrainerCallback):
     ):  # pylint: disable=unused-argument
         if not hasattr(state, "tokens"):
             state.tokens = {"trainable": torch.zeros(1), "total": torch.zeros(1)}
+        # Reset per-step token accumulator so gradient-accumulation microbatches
+        # are summed from zero for each new optimizer step.
+        state.tokens["trainable_tokens"] = torch.zeros(1)
         self.start_time = time.perf_counter()
         state.last_tokens_per_second = torch.zeros(1)
 
